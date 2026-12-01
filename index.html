@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>สร้าง QR Code จากลิงก์</title>
+<style>
+:root{--bg:#f6f7fb;--card:#fff;--text:#16181d;--muted:#6b7280;--line:#e3e6ee;--accent:#4f46e5;--accent-text:#fff;--err:#c62828;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1115;--card:#181b22;--text:#eceef3;--muted:#9aa1b0;--line:#2a2f3a;--accent:#8b85ff;--accent-text:#0f1115;--err:#ff8a80}}
+:root[data-theme="dark"]{--bg:#0f1115;--card:#181b22;--text:#eceef3;--muted:#9aa1b0;--line:#2a2f3a;--accent:#8b85ff;--accent-text:#0f1115;--err:#ff8a80}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:"Noto Sans Thai",system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.5}
+main{max-width:520px;margin:0 auto;padding:20px 16px 40px}
+h1{font-size:1.4rem;margin:8px 0 4px}
+p.sub{margin:0 0 16px;color:var(--muted);font-size:.92rem}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:14px}
+label{display:block;font-size:.85rem;color:var(--muted);margin-bottom:6px}
+input[type=url],input[type=text],select{width:100%;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--text);font:inherit;font-size:1rem}
+input:focus,select:focus{outline:2px solid var(--accent);outline-offset:1px}
+.row{display:flex;gap:10px;margin-top:12px}
+.row>div{flex:1}
+input[type=color]{width:100%;height:44px;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:3px}
+.err{color:var(--err);font-size:.85rem;min-height:1.2em;margin-top:6px}
+.qr{text-align:center}
+.qr img{width:100%;max-width:300px;height:auto;border-radius:10px;border:1px solid var(--line);image-rendering:pixelated;background:#fff}
+.ph{display:flex;align-items:center;justify-content:center;height:220px;color:var(--muted);font-size:.95rem}
+.cap{margin:10px 0 0;font-size:.82rem;color:var(--muted);word-break:break-all}
+.btns{display:flex;gap:10px;margin-top:14px}
+button{flex:1;padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--text);font:inherit;cursor:pointer}
+button.primary{background:var(--accent);color:var(--accent-text);border-color:var(--accent);font-weight:600}
+button:disabled{opacity:.45;cursor:not-allowed}
+.hint{font-size:.8rem;color:var(--muted);margin:10px 0 0}
+</style>
+</head>
+<body>
+<main>
+<h1>📱 สร้าง QR Code จากลิงก์</h1>
+<p class="sub">วางลิงก์ต้นทาง แล้วสแกนเพื่อเปิดไปยังลิงก์นั้นได้ทันที</p>
+
+<div class="card">
+  <label for="url">ลิงก์ (URL)</label>
+  <input id="url" type="url" inputmode="url" autocomplete="off" placeholder="https://example.com/source">
+  <div class="err" id="err"></div>
+  <div class="row">
+    <div><label for="fg">สี QR</label><input id="fg" type="color" value="#000000"></div>
+    <div><label for="bg">สีพื้นหลัง</label><input id="bg" type="color" value="#ffffff"></div>
+    <div><label for="ec">ความทนทาน</label>
+      <select id="ec">
+        <option value="L">ต่ำ (L)</option>
+        <option value="M" selected>กลาง (M)</option>
+        <option value="Q">สูง (Q)</option>
+        <option value="H">สูงสุด (H)</option>
+      </select>
+    </div>
+  </div>
+</div>
+
+<div class="card qr">
+  <div class="ph" id="ph">ใส่ลิงก์เพื่อสร้าง QR Code</div>
+  <img id="out" alt="QR Code" hidden>
+  <p class="cap" id="cap"></p>
+  <div class="btns">
+    <button id="copyLink" disabled>คัดลอกลิงก์</button>
+    <button id="copyImg" class="primary" disabled>คัดลอกรูป</button>
+  </div>
+  <p class="hint" id="hint">แตะค้าง (มือถือ) หรือคลิกขวา (คอม) ที่รูป QR เพื่อบันทึกรูปภาพ</p>
+</div>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+<script>
+(function(){
+  var $=function(id){return document.getElementById(id)};
+  var urlEl=$('url'),errEl=$('err'),out=$('out'),ph=$('ph'),cap=$('cap'),hint=$('hint');
+  var copyLink=$('copyLink'),copyImg=$('copyImg');
+  var current='',canvas=document.createElement('canvas');
+
+  function normalize(v){
+    v=v.trim(); if(!v) return '';
+    if(!/^[a-z][a-z0-9+.-]*:/i.test(v)) v='https://'+v;
+    var u=new URL(v);
+    if(!/^https?:$/.test(u.protocol)) throw new Error('รองรับเฉพาะลิงก์ http/https');
+    if(u.hostname.indexOf('.')<0 && u.hostname!=='localhost') throw new Error('รูปแบบลิงก์ไม่ถูกต้อง');
+    return u.href;
+  }
+
+  function render(){
+    errEl.textContent=''; current='';
+    var url;
+    try{ url=normalize(urlEl.value); }
+    catch(e){ errEl.textContent=e.message.indexOf('http')>=0?e.message:'รูปแบบลิงก์ไม่ถูกต้อง'; return show(false); }
+    if(!url) return show(false);
+    try{
+      var qr=qrcode(0,$('ec').value);
+      qr.addData(url); qr.make();
+      var n=qr.getModuleCount(),m=4,cell=Math.max(4,Math.floor(1024/(n+m*2)));
+      var size=(n+m*2)*cell;
+      canvas.width=canvas.height=size;
+      var c=canvas.getContext('2d');
+      c.fillStyle=$('bg').value; c.fillRect(0,0,size,size);
+      c.fillStyle=$('fg').value;
+      for(var r=0;r<n;r++)for(var k=0;k<n;k++)if(qr.isDark(r,k))c.fillRect((k+m)*cell,(r+m)*cell,cell,cell);
+      out.src=canvas.toDataURL('image/png');
+      current=url; cap.textContent=url; show(true);
+    }catch(e){ errEl.textContent='ลิงก์ยาวเกินไปสำหรับ QR Code'; show(false); }
+  }
+
+  function show(ok){
+    out.hidden=!ok; ph.hidden=ok; cap.hidden=!ok;
+    copyLink.disabled=copyImg.disabled=!ok;
+  }
+
+  function flash(btn,txt){var o=btn.textContent;btn.textContent=txt;setTimeout(function(){btn.textContent=o},1500)}
+
+  copyLink.onclick=function(){
+    if(!current) return;
+    navigator.clipboard.writeText(current).then(function(){flash(copyLink,'คัดลอกแล้ว ✓')},function(){flash(copyLink,'คัดลอกไม่ได้')});
+  };
+  copyImg.onclick=function(){
+    if(!current) return;
+    try{
+      canvas.toBlob(function(b){
+        navigator.clipboard.write([new ClipboardItem({'image/png':b})]).then(function(){flash(copyImg,'คัดลอกแล้ว ✓')},function(){flash(copyImg,'คัดลอกไม่ได้');hint.textContent='เบราว์เซอร์ไม่อนุญาตให้คัดลอกรูป ลองแตะค้างที่รูปเพื่อบันทึกแทน'});
+      },'image/png');
+    }catch(e){flash(copyImg,'คัดลอกไม่ได้')}
+  };
+
+  ['input','change'].forEach(function(ev){
+    urlEl.addEventListener(ev,render);
+    ['fg','bg','ec'].forEach(function(id){$(id).addEventListener(ev,render)});
+  });
+  show(false);
+})();
+</script>
+</body>
+</html>
